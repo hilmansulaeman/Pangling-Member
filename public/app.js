@@ -47,6 +47,7 @@
   let historyFilter = { q: '', onlyStamped: true };
   let reportFilter = { from: '', to: '', view: 'summary' };
   let pendingDel = null;
+  let viewCard = {};
 
   const publicMemberMatch = window.location.pathname.match(/^\/member\/([A-Za-z0-9_-]+)$/);
   const publicMemberId = publicMemberMatch ? publicMemberMatch[1] : null;
@@ -147,26 +148,48 @@
   }
 
   function renderLoyaltyCard(m) {
-    const { card, filled } = cardInfo(m);
+    const { total, card: maxCard } = cardInfo(m);
+    const activeCard = Math.min(maxCard, Math.max(1, viewCard[m.id] || maxCard));
+    const filledForCard =
+      activeCard < maxCard ? SLOTS : total - (maxCard - 1) * SLOTS;
     const claimed = m.claimed || {};
     const slots = Array.from({ length: SLOTS }, (_, i) => {
       const n = i + 1;
-      const on = n <= filled;
+      const on = n <= filledForCard;
       const r = REWARD[n];
-      const key = `${card}-${n}`;
+      const key = `${activeCard}-${n}`;
       const cl = r && claimed[key];
       return `<div class="st ${on ? 'on' : ''} ${cl ? 'cl' : ''}" title="${
         r ? esc(r) + (cl ? ' (sudah diklaim)' : '') : 'Stamp ' + n
       }">${r ? esc(r).replace(' ', '<br>') : '<span class="n">' + n + '</span>'}</div>`;
     }).join('');
+    const cardNav =
+      maxCard > 1
+        ? `<div class="lc-nav">
+            <button type="button" class="lc-btn" data-card-prev="${esc(m.id)}" ${
+              activeCard <= 1 ? 'disabled' : ''
+            } aria-label="Kartu sebelumnya">‹</button>
+            <span>Kartu ke-${activeCard} / ${maxCard}</span>
+            <button type="button" class="lc-btn" data-card-next="${esc(m.id)}" ${
+              activeCard >= maxCard ? 'disabled' : ''
+            } aria-label="Kartu berikutnya">›</button>
+          </div>`
+        : `<span>Kartu ke-${activeCard}</span>`;
     return `<div class="lc">
       <div class="lc-top">
         <b>Loyalty Card · ${esc(m.id)}</b>
-        <span>Kartu ke-${card}</span>
+        ${cardNav}
       </div>
       <div class="grid">${slots}</div>
       <div class="foot">Minimal transaksi Rp 1.000.000 mendapat 1 stamp (berlaku kelipatan).</div>
     </div>`;
+  }
+
+  function shiftMemberCard(m, delta) {
+    const { card: maxCard } = cardInfo(m);
+    const cur = Math.min(maxCard, Math.max(1, viewCard[m.id] || maxCard));
+    const next = Math.min(maxCard, Math.max(1, cur + delta));
+    viewCard[m.id] = next;
   }
 
   function renderMemberHistoryTable(m, allowDelete = false) {
@@ -228,8 +251,6 @@
       root.innerHTML = `<main class="single"><div class="pane empty">Data member tidak ditemukan.</div></main>`;
       return;
     }
-    const { total, filled } = cardInfo(m);
-    const nextR = Object.keys(REWARD).map(Number).find((n) => n > filled);
     root.innerHTML = `<main class="single">
       <div class="pane">
         <div class="mh">
@@ -237,23 +258,19 @@
             <h2>${esc(m.name)}</h2>
             <div class="mh-meta"><span>ID ${esc(m.id)}</span></div>
           </div>
-          <a href="/" class="btn">Halaman Kasir</a>
         </div>
         ${renderLoyaltyCard(m)}
-        <div class="kp-strip">
-          <div class="kp-item"><span class="sub">Stamp kartu ini</span><b>${filled}/12</b></div>
-          <div class="kp-item"><span class="sub">Total stamp</span><b>${total}</b></div>
-          <div class="kp-item"><span class="sub">Reward berikutnya</span><b style="font-size:14px">${
-            nextR ? esc(REWARD[nextR]) + ' (' + (nextR - filled) + ' lagi)' : 'Kartu Penuh'
-          }</b></div>
-          <div class="kp-item"><span class="sub">Total transaksi</span><b>${(m.tx || []).length}x</b></div>
-        </div>
-        <div class="sec" style="margin-top:16px;padding-top:16px">
-          <div class="sec-head"><h3>History Stamp Anda</h3></div>
-          ${renderMemberHistoryTable(m, false)}
-        </div>
       </div>
     </main>`;
+
+    root.querySelector('[data-card-prev]')?.addEventListener('click', () => {
+      shiftMemberCard(m, -1);
+      renderPublicMemberView(m);
+    });
+    root.querySelector('[data-card-next]')?.addEventListener('click', () => {
+      shiftMemberCard(m, 1);
+      renderPublicMemberView(m);
+    });
   }
 
   function renderMembersTab() {
@@ -312,6 +329,7 @@
             }),
           });
           members[sel] = res.member;
+          viewCard[sel] = cardInfo(res.member).card;
           renderMembersListAndDetail();
           const st = res.transaction.stamps;
           const hits = (res.unlockedRewards || []).map((r) => r.reward);
@@ -332,6 +350,16 @@
 
         if (t.dataset.subtab) {
           detailSubTab = t.dataset.subtab;
+          renderMembersListAndDetail();
+          return;
+        }
+        if (t.dataset.cardPrev) {
+          shiftMemberCard(m, -1);
+          renderMembersListAndDetail();
+          return;
+        }
+        if (t.dataset.cardNext) {
+          shiftMemberCard(m, 1);
           renderMembersListAndDetail();
           return;
         }

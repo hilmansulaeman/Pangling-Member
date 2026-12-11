@@ -504,6 +504,39 @@ main.single {
   color: #fff;
 }
 
+.lc-nav {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.lc-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  min-height: 26px;
+  padding: 0;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  background: rgba(255, 255, 255, 0.12);
+  color: #fff;
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.lc-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.24);
+  border-color: rgba(255, 255, 255, 0.45);
+}
+
+.lc-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
 .grid {
   position: relative;
   z-index: 1;
