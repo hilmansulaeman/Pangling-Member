@@ -19,6 +19,8 @@ const {
   loadTreatments,
   addTreatment,
   deleteTreatment,
+  loadRewards,
+  saveRewards,
 } = require('./lib/store');
 const {
   buildTemplateBuffer,
@@ -56,6 +58,15 @@ app.delete('/api/treatments/:id', async (req, res) => {
   res.json({ ok: true, treatments: next });
 });
 
+app.get('/api/rewards', async (_req, res) => {
+  res.json({ rewards: await loadRewards() });
+});
+
+app.put('/api/rewards', async (req, res) => {
+  const rewards = await saveRewards(req.body?.rewards);
+  res.json({ ok: true, rewards });
+});
+
 app.get('/api/members', async (_req, res) => {
   const members = await loadAll();
   res.json({ members });
@@ -64,10 +75,12 @@ app.get('/api/members', async (_req, res) => {
 app.get('/api/members/:id', async (req, res) => {
   const m = await getMember(req.params.id);
   if (!m) return res.status(404).json({ error: 'Member tidak ditemukan' });
+  const rewards = await loadRewards();
   res.json({
     member: m,
     cardInfo: cardInfo(m),
-    history: computeStampHistory(m),
+    history: computeStampHistory(m, rewards),
+    rewards,
   });
 });
 
@@ -125,7 +138,8 @@ app.post('/api/members/:id/transactions', async (req, res) => {
   const stamps = Math.floor(amount / PER);
   const before = cardInfo(existing).total;
   const after = before + stamps;
-  const unlocked = getUnlockedRewardsRange(before, after);
+  const rewards = await loadRewards();
+  const unlocked = getUnlockedRewardsRange(before, after, rewards);
 
   const txItem = {
     id: Date.now().toString(36) + Math.random().toString(36).slice(2, 5),
@@ -199,22 +213,24 @@ app.post('/api/members/:id/rewards/unclaim', async (req, res) => {
 app.get('/api/members/:id/history', async (req, res) => {
   const existing = await getMember(req.params.id);
   if (!existing) return res.status(404).json({ error: 'Member tidak ditemukan' });
+  const rewards = await loadRewards();
   res.json({
     memberId: existing.id,
     memberName: existing.name,
     cardInfo: cardInfo(existing),
-    history: computeStampHistory(existing),
+    history: computeStampHistory(existing, rewards),
   });
 });
 
 app.get('/api/history', async (req, res) => {
   const q = String(req.query.q || '').trim().toLowerCase();
   const onlyStamped = req.query.onlyStamped === '1';
-  const members = Object.values(await loadAll());
+  const [allMembers, rewards] = await Promise.all([loadAll(), loadRewards()]);
+  const members = Object.values(allMembers);
 
   let events = [];
   for (const m of members) {
-    events = events.concat(computeStampHistory(m));
+    events = events.concat(computeStampHistory(m, rewards));
   }
 
   if (onlyStamped) {
@@ -253,8 +269,8 @@ app.get('/api/excel/template', (_req, res) => {
 app.get('/api/excel/export', async (req, res) => {
   const from = String(req.query.from || '').trim();
   const to = String(req.query.to || '').trim();
-  const members = await loadAll();
-  const buf = buildExportBuffer(members, { from, to });
+  const [members, rewards] = await Promise.all([loadAll(), loadRewards()]);
+  const buf = buildExportBuffer(members, { from, to, rewards });
   const suffix = from || to ? `${from || 'awal'}-sd-${to || 'akhir'}` : todayStr();
   res.setHeader(
     'Content-Type',

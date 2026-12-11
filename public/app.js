@@ -1,5 +1,5 @@
 (() => {
-  const REWARD = {
+  const DEFAULT_REWARD = {
     2: 'FREE FACIAL',
     4: 'PDT',
     5: 'FREE PEELING',
@@ -8,6 +8,7 @@
     11: 'MESSO',
     12: 'BABY SOFTSKIN',
   };
+  let REWARD = { ...DEFAULT_REWARD };
   const PER = 1_000_000;
   const SLOTS = 12;
 
@@ -984,7 +985,7 @@
 
   async function loadTreatmentsTab() {
     try {
-      await refreshTreatments();
+      await Promise.all([refreshTreatments(), refreshRewards()]);
     } catch (err) {
       toast(err.message);
     }
@@ -993,6 +994,16 @@
 
   function renderTreatmentsTab() {
     const root = $('#appRoot');
+    const slotInputs = Array.from({ length: SLOTS }, (_, i) => {
+      const n = i + 1;
+      return `<div>
+        <label for="slotR${n}">Stamp ke-${n}</label>
+        <input id="slotR${n}" data-slot-reward="${n}" list="treatSlotList" value="${esc(
+          REWARD[n] || ''
+        )}" placeholder="Kosong = angka ${n}">
+      </div>`;
+    }).join('');
+
     root.innerHTML = `<main class="single">
       <div class="pane">
         <div class="mh">
@@ -1036,6 +1047,27 @@
             : '<div class="empty">Belum ada data master treatment.</div>'
         }
       </div>
+
+      <div class="pane" style="margin-top:18px">
+        <div class="mh">
+          <div style="flex:1">
+            <h2>Pengaturan Treatment di Kartu (12 Slot)</h2>
+            <div class="mh-meta"><span>Atur reward/treatment yang tampil di setiap slot Loyalty Card. Kosongkan jika hanya nomor stamp.</span></div>
+          </div>
+        </div>
+        <form id="frewards">
+          <datalist id="treatSlotList">${treatments
+            .map((tr) => `<option value="${esc(tr.name.toUpperCase())}">`)
+            .join('')}</datalist>
+          <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:12px">
+            ${slotInputs}
+          </div>
+          <div class="row" style="margin-top:16px">
+            <button type="submit" class="pri">Simpan Pengaturan Kartu</button>
+            <button type="button" id="btnResetRewards">Reset Default</button>
+          </div>
+        </form>
+      </div>
     </main>`;
 
     $('#trPrice')?.addEventListener('input', (e) => {
@@ -1072,6 +1104,41 @@
         treatments = res.treatments || treatments;
         renderTreatmentsTab();
         toast('Treatment dihapus');
+      } catch (err) {
+        toast(err.message);
+      }
+    });
+
+    $('#frewards')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const next = {};
+      root.querySelectorAll('[data-slot-reward]').forEach((inp) => {
+        const val = inp.value.trim();
+        if (val) next[inp.dataset.slotReward] = val;
+      });
+      try {
+        const res = await api('/api/rewards', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ rewards: next }),
+        });
+        REWARD = res.rewards || next;
+        toast('Pengaturan kartu disimpan');
+      } catch (err) {
+        toast(err.message);
+      }
+    });
+
+    $('#btnResetRewards')?.addEventListener('click', async () => {
+      try {
+        const res = await api('/api/rewards', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ rewards: DEFAULT_REWARD }),
+        });
+        REWARD = res.rewards || { ...DEFAULT_REWARD };
+        renderTreatmentsTab();
+        toast('Pengaturan kartu direset ke default');
       } catch (err) {
         toast(err.message);
       }
@@ -1159,18 +1226,24 @@
     treatments = res.treatments || [];
   }
 
+  async function refreshRewards() {
+    const res = await api('/api/rewards');
+    if (res.rewards) REWARD = res.rewards;
+  }
+
   (async () => {
     try {
       if (publicMemberId) {
         lockPublicHeader();
         try {
           const res = await api(`/api/members/${encodeURIComponent(publicMemberId)}`);
+          if (res.rewards) REWARD = res.rewards;
           renderPublicMemberView(res.member || null);
         } catch {
           renderPublicMemberView(null);
         }
       } else {
-        await Promise.all([refreshMembers(), refreshTreatments()]);
+        await Promise.all([refreshMembers(), refreshTreatments(), refreshRewards()]);
         setTab('members');
       }
     } catch (err) {

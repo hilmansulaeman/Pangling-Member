@@ -6,12 +6,13 @@ const http = require('node:http');
 const XLSX = require('xlsx');
 
 const app = require('../server');
-const { DB_FILE, TREATMENTS_FILE } = require('../lib/store');
+const { DB_FILE, TREATMENTS_FILE, REWARDS_FILE } = require('../lib/store');
 
 let server;
 let baseUrl;
 let backupData = null;
 let backupTreatments = null;
+let backupRewards = null;
 
 function request(method, urlPath, body = null, headers = {}) {
   return new Promise((resolve, reject) => {
@@ -40,6 +41,9 @@ test.before(async () => {
   if (fs.existsSync(TREATMENTS_FILE)) {
     backupTreatments = fs.readFileSync(TREATMENTS_FILE, 'utf8');
   }
+  if (fs.existsSync(REWARDS_FILE)) {
+    backupRewards = fs.readFileSync(REWARDS_FILE, 'utf8');
+  }
   fs.mkdirSync(path.dirname(DB_FILE), { recursive: true });
   fs.writeFileSync(DB_FILE, '{}', 'utf8');
 
@@ -63,6 +67,11 @@ test.after(async () => {
     fs.writeFileSync(TREATMENTS_FILE, backupTreatments, 'utf8');
   } else if (fs.existsSync(TREATMENTS_FILE)) {
     fs.unlinkSync(TREATMENTS_FILE);
+  }
+  if (backupRewards !== null) {
+    fs.writeFileSync(REWARDS_FILE, backupRewards, 'utf8');
+  } else if (fs.existsSync(REWARDS_FILE)) {
+    fs.unlinkSync(REWARDS_FILE);
   }
 });
 
@@ -203,4 +212,18 @@ test('Full flow: no-login member, stamp history, and Excel import/export', async
   const delTr = await request('DELETE', `/api/treatments/${addTr.body.treatment.id}`);
   assert.equal(delTr.status, 200);
   assert.equal(delTr.body.ok, true);
+
+  // 11. Card rewards config GET/PUT
+  const getRw = await request('GET', '/api/rewards');
+  assert.equal(getRw.status, 200);
+  assert.equal(getRw.body.rewards['2'], 'FREE FACIAL');
+
+  const putRw = await request(
+    'PUT',
+    '/api/rewards',
+    JSON.stringify({ rewards: { ...getRw.body.rewards, 2: 'FACIAL GLOW' } }),
+    { 'Content-Type': 'application/json' }
+  );
+  assert.equal(putRw.status, 200);
+  assert.equal(putRw.body.rewards['2'], 'FACIAL GLOW');
 });
