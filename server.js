@@ -285,6 +285,16 @@ app.get('/member/:id', (_req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'index.html'));
 });
 
+app.use((err, req, res, _next) => {
+  console.error(err);
+  if (req.path.startsWith('/api/')) {
+    return res.status(err.status || 500).json({
+      error: err.message || 'Terjadi kesalahan pada server',
+    });
+  }
+  res.status(err.status || 500).send('Terjadi kesalahan pada server');
+});
+
 if (require.main === module) {
   app.listen(PORT, () => {
     console.log(`Pangling Member website running at http://localhost:${PORT}`);
