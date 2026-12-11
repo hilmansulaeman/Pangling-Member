@@ -45,8 +45,7 @@
   let detailSubTab = 'history';
   let globalHistory = [];
   let historyFilter = { q: '', onlyStamped: true };
-  let excelPreview = null;
-  let selectedExcelFile = null;
+  let reportFilter = { from: '', to: '', view: 'summary' };
   let pendingDel = null;
 
   const publicMemberMatch = window.location.pathname.match(/^\/member\/([A-Za-z0-9_-]+)$/);
@@ -704,117 +703,211 @@
     });
   }
 
+  function inDateRange(dateStr, from, to) {
+    const d = String(dateStr || '').slice(0, 10);
+    if (!d) return !from && !to;
+    if (from && d < from) return false;
+    if (to && d > to) return false;
+    return true;
+  }
+
+  function buildReportData() {
+    const { from, to } = reportFilter;
+    const list = Object.values(members).sort((a, b) =>
+      (b.updated || '').localeCompare(a.updated || '')
+    );
+
+    const summaryRows = list.map((m) => {
+      const { total, card, filled } = cardInfo(m);
+      const spend = (m.tx || []).reduce((acc, t) => acc + (Number(t.amount) || 0), 0);
+      const claimed = m.claimed || {};
+      const ready = [];
+      for (let c = 1; c <= card; c++) {
+        for (const n in REWARD) {
+          if ((c < card || Number(n) <= filled) && !claimed[`${c}-${n}`]) {
+            ready.push(REWARD[n]);
+          }
+        }
+      }
+      return {
+        id: m.id,
+        name: m.name,
+        hp: m.hp || '-',
+        card,
+        filled,
+        total,
+        spend,
+        ready,
+        updated: m.updated ? m.updated.slice(0, 10) : m.created || '-',
+      };
+    });
+
+    const txRows = [];
+    const claimRows = [];
+    for (const m of list) {
+      for (const ev of computeMemberHistory(m)) {
+        if (!inDateRange(ev.date, from, to)) continue;
+        txRows.push({ ...ev, memberId: m.id, memberName: m.name });
+      }
+      const claimed = m.claimed || {};
+      for (const key of Object.keys(claimed)) {
+        if (!inDateRange(claimed[key], from, to)) continue;
+        const [cStr, nStr] = key.split('-');
+        claimRows.push({
+          date: claimed[key],
+          memberId: m.id,
+          memberName: m.name,
+          card: Number(cStr),
+          slot: Number(nStr),
+          reward: REWARD[nStr] || key,
+        });
+      }
+    }
+
+    txRows.sort((a, b) =>
+      String((b.date || '') + (b.createdAt || '')).localeCompare(
+        String((a.date || '') + (a.createdAt || ''))
+      )
+    );
+    claimRows.sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
+
+    const totalOmzet = txRows.reduce((acc, r) => acc + (Number(r.amount) || 0), 0);
+    const totalStamps = txRows.reduce((acc, r) => acc + (Number(r.stamps) || 0), 0);
+
+    return { summaryRows, txRows, claimRows, totalOmzet, totalStamps };
+  }
+
   function renderExcelTab() {
     const root = $('#appRoot');
-    root.innerHTML = `<main class="single">
-      <div class="excel-grid">
-        <div class="pane">
-          <div class="step-num">Langkah 01</div>
-          <h3 style="margin:6px 0 8px">Template &amp; Export Excel</h3>
-          <p class="sub" style="margin-top:0">Unduh template Excel untuk pencatatan massal, atau export seluruh data member dan history stamp ke file <code>.xlsx</code>.</p>
-          <div class="row" style="margin-top:16px">
-            <a href="/api/excel/template" class="btn">Download Template</a>
-            <a href="/api/excel/export" class="btn pri">Export Semua Data</a>
-          </div>
-        </div>
-        <div class="pane">
-          <div class="step-num">Langkah 02</div>
-          <h3 style="margin:6px 0 8px">Import Pencatatan dari Excel</h3>
-          <p class="sub" style="margin-top:0">Pilih file <code>.xlsx</code>, <code>.xls</code>, atau <code>.csv</code>. ID Member / No. HP dicocokkan otomatis dan stamp dihitung per kelipatan Rp 1.000.000.</p>
-          <div class="dropzone">
-            <input type="file" id="excelFile" accept=".xlsx,.xls,.csv" style="border:0;padding:2px;background:transparent">
-          </div>
-          <div class="row" style="margin-top:14px">
-            <button type="button" id="btnPreviewExcel">Preview Data</button>
-            <button type="button" id="btnImportExcel" class="pri" ${
-              excelPreview && excelPreview.rows && excelPreview.rows.length ? '' : 'disabled'
-            }>Simpan ke Database</button>
-          </div>
-        </div>
-      </div>
+    const { summaryRows, txRows, claimRows, totalOmzet, totalStamps } = buildReportData();
+    const params = new URLSearchParams();
+    if (reportFilter.from) params.set('from', reportFilter.from);
+    if (reportFilter.to) params.set('to', reportFilter.to);
+    const exportUrl = '/api/excel/export' + (params.toString() ? '?' + params.toString() : '');
 
-      ${
-        excelPreview
-          ? `<div class="pane">
-              <div class="sec-head"><h3>Preview Import Excel</h3></div>
-              <div class="kp-strip" style="margin-top:0">
-                <div class="kp-item"><span class="sub">Baris valid</span><b>${excelPreview.summary.totalRows}</b></div>
-                <div class="kp-item"><span class="sub">Member baru</span><b>${excelPreview.summary.createdMembers}</b></div>
-                <div class="kp-item"><span class="sub">Total stamp masuk</span><b>+${excelPreview.summary.totalStampsAdded}</b></div>
-                <div class="kp-item"><span class="sub">Dilewati / error</span><b>${excelPreview.summary.errorCount}</b></div>
-              </div>
-              ${
-                excelPreview.errors && excelPreview.errors.length
-                  ? `<div style="color:var(--red);margin-bottom:12px;font-size:13.5px">${excelPreview.errors
-                      .map((er) => esc(er))
-                      .join('<br>')}</div>`
-                  : ''
-              }
-              <div style="overflow-x:auto">
-                <table>
-                  <thead><tr><th>Baris</th><th>Status</th><th>ID</th><th>Nama</th><th>Tanggal</th><th class="r">Nominal</th><th class="r">Stamp</th><th>Catatan</th></tr></thead>
-                  <tbody>${excelPreview.rows
-                    .map(
-                      (r) => `<tr>
-                        <td>${r.rowNum}</td>
-                        <td>${
-                          r.action === 'create'
-                            ? '<span class="badge gold">Member Baru</span>'
-                            : '<span class="badge">Update Member</span>'
-                        }</td>
-                        <td>${esc(r.memberId)}</td>
-                        <td>${esc(r.memberName)}</td>
-                        <td class="nw">${fmtD(r.date)}</td>
-                        <td class="r nw">${rp(r.amount)}</td>
-                        <td class="r">+${r.stamps}</td>
-                        <td>${esc(r.note)}</td>
-                      </tr>`
-                    )
-                    .join('')}</tbody>
-                </table>
-              </div>
-            </div>`
-          : ''
-      }
+    let tableHtml = '';
+    if (reportFilter.view === 'summary') {
+      tableHtml = summaryRows.length
+        ? `<div style="overflow-x:auto"><table>
+            <thead><tr><th>ID</th><th>Nama Member</th><th>No. HP</th><th>Kartu</th><th>Stamp</th><th class="r">Total Belanja</th><th>Reward Siap Klaim</th><th>Update</th></tr></thead>
+            <tbody>${summaryRows
+              .map(
+                (r) => `<tr>
+                  <td>${esc(r.id)}</td>
+                  <td><b>${esc(r.name)}</b></td>
+                  <td>${esc(r.hp)}</td>
+                  <td class="nw">Kartu ${r.card}</td>
+                  <td class="nw">${r.filled}/${SLOTS} <span class="sub">(${r.total})</span></td>
+                  <td class="r nw">${rp(r.spend)}</td>
+                  <td>${r.ready.length ? esc(r.ready.join(', ')) : '<span class="sub">-</span>'}</td>
+                  <td class="nw">${fmtD(r.updated)}</td>
+                </tr>`
+              )
+              .join('')}</tbody>
+          </table></div>`
+        : '<div class="empty">Belum ada data member.</div>';
+    } else if (reportFilter.view === 'transactions') {
+      tableHtml = txRows.length
+        ? `<div style="overflow-x:auto"><table>
+            <thead><tr><th>Tanggal</th><th>Member</th><th>Treatment / Catatan</th><th class="r">Nominal</th><th class="r">Stamp</th><th>Progres</th></tr></thead>
+            <tbody>${txRows
+              .map(
+                (ev) => `<tr>
+                  <td class="nw">${fmtD(ev.date)}</td>
+                  <td><b>${esc(ev.memberName)}</b><br><span class="sub">${esc(ev.memberId)}</span></td>
+                  <td>${esc(ev.note || '-')}</td>
+                  <td class="r nw">${rp(ev.amount)}</td>
+                  <td class="r nw">${ev.stamps > 0 ? `<span class="badge gold">+${ev.stamps}</span>` : '<span class="sub">0</span>'}</td>
+                  <td class="nw">${ev.before} → ${ev.after} <span class="sub">(K${ev.card})</span></td>
+                </tr>`
+              )
+              .join('')}</tbody>
+          </table></div>`
+        : '<div class="empty">Tidak ada transaksi pada periode ini.</div>';
+    } else {
+      tableHtml = claimRows.length
+        ? `<div style="overflow-x:auto"><table>
+            <thead><tr><th>Tanggal Klaim</th><th>Member</th><th>Kartu</th><th>Stamp Ke</th><th>Reward</th></tr></thead>
+            <tbody>${claimRows
+              .map(
+                (c) => `<tr>
+                  <td class="nw">${fmtD(c.date)}</td>
+                  <td><b>${esc(c.memberName)}</b><br><span class="sub">${esc(c.memberId)}</span></td>
+                  <td class="nw">Kartu ${c.card}</td>
+                  <td class="nw">Stamp ${c.slot}</td>
+                  <td><span class="badge gold">${esc(c.reward)}</span></td>
+                </tr>`
+              )
+              .join('')}</tbody>
+          </table></div>`
+        : '<div class="empty">Tidak ada klaim reward pada periode ini.</div>';
+    }
+
+    root.innerHTML = `<main class="single">
+      <div class="pane">
+        <div class="mh">
+          <div style="flex:1">
+            <h2>Laporan &amp; Export Excel</h2>
+            <div class="mh-meta"><span>Export laporan lengkap ke file <code>.xlsx</code> (3 sheet: Ringkasan Member, Riwayat Transaksi &amp; Stamp, Riwayat Klaim Reward)</span></div>
+          </div>
+          <a href="${exportUrl}" class="btn pri" id="btnExportExcel">Export ke Excel (.xlsx)</a>
+        </div>
+
+        <div class="row" style="margin-bottom:18px;align-items:flex-end">
+          <div>
+            <label for="repFrom">Dari Tanggal</label>
+            <input id="repFrom" type="date" value="${esc(reportFilter.from)}">
+          </div>
+          <div>
+            <label for="repTo">Sampai Tanggal</label>
+            <input id="repTo" type="date" value="${esc(reportFilter.to)}">
+          </div>
+          <div style="flex:0 0 auto">
+            <button type="button" id="repReset" ${reportFilter.from || reportFilter.to ? '' : 'disabled'}>Semua Periode</button>
+          </div>
+        </div>
+
+        <div class="kp-strip" style="margin-top:0">
+          <div class="kp-item"><span class="sub">Total member</span><b>${summaryRows.length}</b></div>
+          <div class="kp-item"><span class="sub">Transaksi (periode)</span><b>${txRows.length}</b></div>
+          <div class="kp-item"><span class="sub">Total omzet</span><b class="nw">${rp(totalOmzet)}</b></div>
+          <div class="kp-item"><span class="sub">Stamp &amp; Klaim</span><b>+${totalStamps} / ${claimRows.length}</b></div>
+        </div>
+
+        <div class="subtabs" role="tablist">
+          <button type="button" class="subtab ${reportFilter.view === 'summary' ? 'active' : ''}" data-repview="summary">
+            Ringkasan Member (${summaryRows.length})
+          </button>
+          <button type="button" class="subtab ${reportFilter.view === 'transactions' ? 'active' : ''}" data-repview="transactions">
+            Riwayat Transaksi (${txRows.length})
+          </button>
+          <button type="button" class="subtab ${reportFilter.view === 'claims' ? 'active' : ''}" data-repview="claims">
+            Klaim Reward (${claimRows.length})
+          </button>
+        </div>
+
+        ${tableHtml}
+      </div>
     </main>`;
 
-    $('#excelFile').addEventListener('change', (e) => {
-      selectedExcelFile = e.target.files[0] || null;
-      excelPreview = null;
+    $('#repFrom').addEventListener('change', (e) => {
+      reportFilter.from = e.target.value;
+      renderExcelTab();
     });
-
-    $('#btnPreviewExcel').addEventListener('click', async () => {
-      if (!selectedExcelFile) {
-        toast('Pilih file Excel terlebih dahulu');
-        return;
-      }
-      const fd = new FormData();
-      fd.append('file', selectedExcelFile);
-      try {
-        excelPreview = await api('/api/excel/import?preview=1', { method: 'POST', body: fd });
+    $('#repTo').addEventListener('change', (e) => {
+      reportFilter.to = e.target.value;
+      renderExcelTab();
+    });
+    $('#repReset').addEventListener('click', () => {
+      reportFilter.from = '';
+      reportFilter.to = '';
+      renderExcelTab();
+    });
+    root.querySelectorAll('[data-repview]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        reportFilter.view = btn.dataset.repview;
         renderExcelTab();
-        toast('Preview Excel siap');
-      } catch (err) {
-        toast(err.message);
-      }
-    });
-
-    $('#btnImportExcel').addEventListener('click', async () => {
-      if (!selectedExcelFile) return;
-      const fd = new FormData();
-      fd.append('file', selectedExcelFile);
-      try {
-        const res = await api('/api/excel/import', { method: 'POST', body: fd });
-        await refreshMembers();
-        excelPreview = null;
-        selectedExcelFile = null;
-        toast(
-          `Berhasil import ${res.summary.totalRows} baris (+${res.summary.totalStampsAdded} stamp)`
-        );
-        setTab('history');
-      } catch (err) {
-        toast(err.message);
-      }
+      });
     });
   }
 

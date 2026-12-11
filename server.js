@@ -230,16 +230,19 @@ app.get('/api/excel/template', (_req, res) => {
   res.send(buf);
 });
 
-app.get('/api/excel/export', (_req, res) => {
+app.get('/api/excel/export', (req, res) => {
+  const from = String(req.query.from || '').trim();
+  const to = String(req.query.to || '').trim();
   const members = loadAll();
-  const buf = buildExportBuffer(members);
+  const buf = buildExportBuffer(members, { from, to });
+  const suffix = from || to ? `${from || 'awal'}-sd-${to || 'akhir'}` : todayStr();
   res.setHeader(
     'Content-Type',
     'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
   );
   res.setHeader(
     'Content-Disposition',
-    `attachment; filename="pangling-member-${todayStr()}.xlsx"`
+    `attachment; filename="laporan-pangling-member-${suffix}.xlsx"`
   );
   res.send(buf);
 });

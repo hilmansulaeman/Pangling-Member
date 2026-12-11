@@ -147,4 +147,24 @@ test('Full flow: no-login member, stamp history, and Excel import/export', async
     'Riwayat Stamp & Transaksi',
     'Riwayat Klaim Reward',
   ]);
+
+  // 8. Export Excel with date range filter
+  const expFiltered = await request('GET', '/api/excel/export?from=2026-12-11&to=2026-12-11');
+  assert.equal(expFiltered.status, 200);
+  const expFilteredWb = XLSX.read(expFiltered.body, { type: 'buffer' });
+  const filteredTx = XLSX.utils.sheet_to_json(expFilteredWb.Sheets['Riwayat Stamp & Transaksi']);
+  assert.equal(filteredTx.length, 2);
+  assert.ok(filteredTx.every((r) => r.Tanggal === '2026-12-11'));
+
+  // 9. Delete transaction and delete member
+  const delTx = await request(
+    'DELETE',
+    `/api/members/${memberId}/transactions/${txRes.body.transaction.id}`
+  );
+  assert.equal(delTx.status, 200);
+  assert.equal(delTx.body.member.tx.length, 1);
+
+  const delMember = await request('DELETE', `/api/members/${memberId}`);
+  assert.equal(delMember.status, 200);
+  assert.equal(delMember.body.ok, true);
 });
