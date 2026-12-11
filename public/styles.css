@@ -228,13 +228,15 @@ button:disabled {
 button:focus-visible,
 input:focus-visible,
 textarea:focus-visible,
+select:focus-visible,
 .btn:focus-visible {
   outline: 2px solid var(--gold);
   outline-offset: 2px;
 }
 
 input,
-textarea {
+textarea,
+select {
   width: 100%;
   min-height: 40px;
   border: 1px solid var(--line-strong);
@@ -535,6 +537,52 @@ main.single {
 .lc-btn:disabled {
   opacity: 0.35;
   cursor: default;
+}
+
+.treat-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.treat-chip {
+  min-height: 28px;
+  padding: 2px 10px;
+  font-size: 12px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  color: var(--ink);
+}
+
+.treat-chip:hover {
+  border-color: var(--gold);
+  background: light-dark(#fbf6e9, #2b2416);
+}
+
+.treat-list {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  max-height: 240px;
+  overflow-y: auto;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+.treat-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--line);
+  font-size: 13.5px;
+}
+
+.treat-list li:last-child {
+  border-bottom: 0;
 }
 
 .grid {

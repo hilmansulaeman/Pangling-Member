@@ -15,6 +15,9 @@ const {
   saveMember,
   deleteMember,
   generateId,
+  loadTreatments,
+  addTreatment,
+  deleteTreatment,
 } = require('./lib/store');
 const {
   buildTemplateBuffer,
@@ -34,6 +37,22 @@ app.use(express.static(path.join(__dirname, 'public')));
 
 app.get('/api/health', (_req, res) => {
   res.json({ ok: true, service: 'pangling-member', auth: 'none' });
+});
+
+app.get('/api/treatments', (_req, res) => {
+  res.json({ treatments: loadTreatments() });
+});
+
+app.post('/api/treatments', (req, res) => {
+  const result = addTreatment(req.body?.name, req.body?.price);
+  if (result.error) return res.status(400).json({ error: result.error });
+  res.status(201).json(result);
+});
+
+app.delete('/api/treatments/:id', (req, res) => {
+  const next = deleteTreatment(req.params.id);
+  if (!next) return res.status(404).json({ error: 'Treatment tidak ditemukan' });
+  res.json({ ok: true, treatments: next });
 });
 
 app.get('/api/members', (_req, res) => {

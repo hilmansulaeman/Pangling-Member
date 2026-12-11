@@ -6,11 +6,12 @@ const http = require('node:http');
 const XLSX = require('xlsx');
 
 const app = require('../server');
-const { DB_FILE } = require('../lib/store');
+const { DB_FILE, TREATMENTS_FILE } = require('../lib/store');
 
 let server;
 let baseUrl;
 let backupData = null;
+let backupTreatments = null;
 
 function request(method, urlPath, body = null, headers = {}) {
   return new Promise((resolve, reject) => {
@@ -36,6 +37,9 @@ test.before(async () => {
   if (fs.existsSync(DB_FILE)) {
     backupData = fs.readFileSync(DB_FILE, 'utf8');
   }
+  if (fs.existsSync(TREATMENTS_FILE)) {
+    backupTreatments = fs.readFileSync(TREATMENTS_FILE, 'utf8');
+  }
   fs.mkdirSync(path.dirname(DB_FILE), { recursive: true });
   fs.writeFileSync(DB_FILE, '{}', 'utf8');
 
@@ -54,6 +58,11 @@ test.after(async () => {
     fs.writeFileSync(DB_FILE, backupData, 'utf8');
   } else if (fs.existsSync(DB_FILE)) {
     fs.unlinkSync(DB_FILE);
+  }
+  if (backupTreatments !== null) {
+    fs.writeFileSync(TREATMENTS_FILE, backupTreatments, 'utf8');
+  } else if (fs.existsSync(TREATMENTS_FILE)) {
+    fs.unlinkSync(TREATMENTS_FILE);
   }
 });
 
@@ -167,4 +176,31 @@ test('Full flow: no-login member, stamp history, and Excel import/export', async
   const delMember = await request('DELETE', `/api/members/${memberId}`);
   assert.equal(delMember.status, 200);
   assert.equal(delMember.body.ok, true);
+
+  // 10. Master treatments CRUD
+  const listTr = await request('GET', '/api/treatments');
+  assert.equal(listTr.status, 200);
+  assert.ok(Array.isArray(listTr.body.treatments) && listTr.body.treatments.length > 0);
+
+  const addTr = await request(
+    'POST',
+    '/api/treatments',
+    JSON.stringify({ name: 'Laser Carbon', price: 1500000 }),
+    { 'Content-Type': 'application/json' }
+  );
+  assert.equal(addTr.status, 201);
+  assert.equal(addTr.body.treatment.name, 'Laser Carbon');
+  assert.equal(addTr.body.treatment.price, 1500000);
+
+  const dupTr = await request(
+    'POST',
+    '/api/treatments',
+    JSON.stringify({ name: 'laser carbon' }),
+    { 'Content-Type': 'application/json' }
+  );
+  assert.equal(dupTr.status, 400);
+
+  const delTr = await request('DELETE', `/api/treatments/${addTr.body.treatment.id}`);
+  assert.equal(delTr.status, 200);
+  assert.equal(delTr.body.ok, true);
 });

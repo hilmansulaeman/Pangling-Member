@@ -48,6 +48,7 @@
   let reportFilter = { from: '', to: '', view: 'summary' };
   let pendingDel = null;
   let viewCard = {};
+  let treatments = [];
 
   const publicMemberMatch = window.location.pathname.match(/^\/member\/([A-Za-z0-9_-]+)$/);
   const publicMemberId = publicMemberMatch ? publicMemberMatch[1] : null;
@@ -313,12 +314,26 @@
         if (e.target.id === 'tAmt') {
           const a = parseAmt(e.target.value);
           e.target.value = a ? a.toLocaleString('id-ID') : '';
-          const s = Math.floor(a / PER);
-          $('#tPrev').textContent = a
-            ? s
-              ? `Otomatis mendapat +${s} stamp`
-              : 'Di bawah Rp 1.000.000 — tercatat tanpa stamp'
-            : '\u00a0';
+          updateAmountPreview(a);
+        }
+      });
+
+      $('#detail').addEventListener('change', (e) => {
+        if (e.target.id === 'tNote') {
+          const isCustom = e.target.value === '__custom__';
+          const customEl = $('#tNoteCustom');
+          if (customEl) {
+            customEl.style.display = isCustom ? 'block' : 'none';
+            if (isCustom) customEl.focus();
+          }
+          if (!isCustom) {
+            const opt = e.target.selectedOptions?.[0];
+            const price = Number(opt?.dataset?.price || 0);
+            if (price > 0 && !parseAmt($('#tAmt').value)) {
+              $('#tAmt').value = price.toLocaleString('id-ID');
+              updateAmountPreview(price);
+            }
+          }
         }
       });
 
@@ -327,6 +342,10 @@
         e.preventDefault();
         const amount = parseAmt($('#tAmt').value);
         if (!amount || !sel) return;
+        const noteVal =
+          $('#tNote').value === '__custom__'
+            ? ($('#tNoteCustom')?.value || '').trim()
+            : $('#tNote').value.trim();
         try {
           const res = await api(`/api/members/${encodeURIComponent(sel)}/transactions`, {
             method: 'POST',
@@ -334,7 +353,7 @@
             body: JSON.stringify({
               amount,
               date: $('#tDate').value || today(),
-              note: $('#tNote').value.trim(),
+              note: noteVal,
             }),
           });
           members[sel] = res.member;
@@ -628,7 +647,22 @@
         <form id="tf" class="row">
           <div><label for="tAmt">Nominal (Rp)</label><input id="tAmt" inputmode="numeric" placeholder="1.500.000" required></div>
           <div><label for="tDate">Tanggal</label><input id="tDate" type="date" value="${today()}"></div>
-          <div><label for="tNote">Treatment / catatan</label><input id="tNote" placeholder="mis. Facial + Peeling"></div>
+          <div>
+            <label for="tNote">Treatment / catatan</label>
+            <select id="tNote">
+              <option value="">-- Pilih Treatment --</option>
+              ${treatments
+                .map(
+                  (tr) =>
+                    `<option value="${esc(tr.name)}" data-price="${tr.price || 0}">${esc(tr.name)}${
+                      tr.price > 0 ? ' · ' + rp(tr.price) : ''
+                    }</option>`
+                )
+                .join('')}
+              <option value="__custom__">+ Catatan manual...</option>
+            </select>
+            <input id="tNoteCustom" placeholder="Tulis catatan manual..." style="display:none;margin-top:6px">
+          </div>
           <div style="flex:0 0 auto"><button class="pri" type="submit">Tambah</button></div>
         </form>
         <div class="sub" id="tPrev" style="margin-top:6px">&nbsp;</div>
@@ -948,6 +982,102 @@
     });
   }
 
+  async function loadTreatmentsTab() {
+    try {
+      await refreshTreatments();
+    } catch (err) {
+      toast(err.message);
+    }
+    renderTreatmentsTab();
+  }
+
+  function renderTreatmentsTab() {
+    const root = $('#appRoot');
+    root.innerHTML = `<main class="single">
+      <div class="pane">
+        <div class="mh">
+          <div style="flex:1">
+            <h2>Master Treatment / Catatan</h2>
+            <div class="mh-meta"><span>Daftar treatment yang muncul di dropdown pencatatan transaksi kasir</span></div>
+          </div>
+          <span class="sub">${treatments.length} treatment</span>
+        </div>
+
+        <form id="ftreat" class="row" style="margin-bottom:18px;align-items:flex-end">
+          <div>
+            <label for="trName">Nama Treatment</label>
+            <input id="trName" placeholder="mis. Facial Glow / Peeling" required>
+          </div>
+          <div>
+            <label for="trPrice">Nominal Default (Rp, opsional)</label>
+            <input id="trPrice" inputmode="numeric" placeholder="mis. 1.000.000">
+          </div>
+          <div style="flex:0 0 auto">
+            <button class="pri" type="submit">+ Tambah</button>
+          </div>
+        </form>
+
+        ${
+          treatments.length
+            ? `<div style="overflow-x:auto"><table>
+                <thead><tr><th>Nama Treatment</th><th class="r">Nominal Default</th><th></th></tr></thead>
+                <tbody id="trList">${treatments
+                  .map(
+                    (tr) => `<tr>
+                      <td><b>${esc(tr.name)}</b></td>
+                      <td class="r nw">${tr.price > 0 ? rp(tr.price) : '<span class="sub">Fleksibel</span>'}</td>
+                      <td class="r"><button type="button" class="dan" data-deltreat="${esc(
+                        tr.id
+                      )}" style="min-height:30px;padding:0 10px">Hapus</button></td>
+                    </tr>`
+                  )
+                  .join('')}</tbody>
+              </table></div>`
+            : '<div class="empty">Belum ada data master treatment.</div>'
+        }
+      </div>
+    </main>`;
+
+    $('#trPrice')?.addEventListener('input', (e) => {
+      const a = parseAmt(e.target.value);
+      e.target.value = a ? a.toLocaleString('id-ID') : '';
+    });
+
+    $('#ftreat')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const name = $('#trName').value.trim();
+      if (!name) return;
+      const price = parseAmt($('#trPrice').value);
+      try {
+        const res = await api('/api/treatments', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name, price }),
+        });
+        treatments = res.treatments || treatments;
+        renderTreatmentsTab();
+        toast('Master treatment ditambahkan');
+      } catch (err) {
+        toast(err.message);
+      }
+    });
+
+    $('#trList')?.addEventListener('click', async (e) => {
+      const btn = e.target.closest('[data-deltreat]');
+      if (!btn) return;
+      try {
+        const res = await api(`/api/treatments/${encodeURIComponent(btn.dataset.deltreat)}`, {
+          method: 'DELETE',
+        });
+        treatments = res.treatments || treatments;
+        renderTreatmentsTab();
+        toast('Treatment dihapus');
+      } catch (err) {
+        toast(err.message);
+      }
+    });
+  }
+
   function setTab(tab) {
     activeTab = tab;
     document.querySelectorAll('#mainNav [data-tab]').forEach((b) => {
@@ -955,6 +1085,7 @@
     });
     if (tab === 'members') renderMembersTab();
     else if (tab === 'history') loadGlobalHistory();
+    else if (tab === 'treatments') loadTreatmentsTab();
     else if (tab === 'excel') renderExcelTab();
   }
 
@@ -1007,9 +1138,25 @@
     b.addEventListener('click', () => setTab(b.dataset.tab));
   });
 
+  function updateAmountPreview(a) {
+    const prev = $('#tPrev');
+    if (!prev) return;
+    const s = Math.floor(a / PER);
+    prev.textContent = a
+      ? s
+        ? `Otomatis mendapat +${s} stamp`
+        : 'Di bawah Rp 1.000.000 — tercatat tanpa stamp'
+      : '\u00a0';
+  }
+
   async function refreshMembers() {
     const res = await api('/api/members');
     members = res.members || {};
+  }
+
+  async function refreshTreatments() {
+    const res = await api('/api/treatments');
+    treatments = res.treatments || [];
   }
 
   (async () => {
@@ -1023,7 +1170,7 @@
           renderPublicMemberView(null);
         }
       } else {
-        await refreshMembers();
+        await Promise.all([refreshMembers(), refreshTreatments()]);
         setTab('members');
       }
     } catch (err) {
