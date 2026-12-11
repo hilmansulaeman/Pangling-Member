@@ -1,0 +1,291 @@
+const path = require('node:path');
+const express = require('express');
+const multer = require('multer');
+const {
+  PER,
+  cardInfo,
+  computeStampHistory,
+  getUnlockedRewardsRange,
+  todayStr,
+} = require('./lib/loyalty');
+const {
+  loadAll,
+  saveAll,
+  getMember,
+  saveMember,
+  deleteMember,
+  generateId,
+} = require('./lib/store');
+const {
+  buildTemplateBuffer,
+  buildExportBuffer,
+  parseImportBuffer,
+} = require('./lib/excel');
+
+const app = express();
+const PORT = Number(process.env.PORT) || 3456;
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 10 * 1024 * 1024 },
+});
+
+app.use(express.json({ limit: '2mb' }));
+app.use(express.static(path.join(__dirname, 'public')));
+
+app.get('/api/health', (_req, res) => {
+  res.json({ ok: true, service: 'pangling-member', auth: 'none' });
+});
+
+app.get('/api/members', (_req, res) => {
+  const members = loadAll();
+  res.json({ members });
+});
+
+app.get('/api/members/:id', (req, res) => {
+  const m = getMember(req.params.id);
+  if (!m) return res.status(404).json({ error: 'Member tidak ditemukan' });
+  res.json({
+    member: m,
+    cardInfo: cardInfo(m),
+    history: computeStampHistory(m),
+  });
+});
+
+app.post('/api/members', (req, res) => {
+  const name = String(req.body?.name || '').trim();
+  if (!name) return res.status(400).json({ error: 'Nama wajib diisi' });
+
+  const members = loadAll();
+  const id = generateId(members);
+  const member = {
+    id,
+    name,
+    hp: String(req.body?.hp || '').trim(),
+    addr: String(req.body?.addr || '').trim(),
+    tx: [],
+    claimed: {},
+    created: todayStr(),
+    updated: new Date().toISOString(),
+  };
+  saveMember(member);
+  res.status(201).json({ member });
+});
+
+app.put('/api/members/:id', (req, res) => {
+  const existing = getMember(req.params.id);
+  if (!existing) return res.status(404).json({ error: 'Member tidak ditemukan' });
+
+  const name = String(req.body?.name || '').trim();
+  if (!name) return res.status(400).json({ error: 'Nama wajib diisi' });
+
+  const updated = {
+    ...existing,
+    name,
+    hp: String(req.body?.hp || '').trim(),
+    addr: String(req.body?.addr || '').trim(),
+    updated: new Date().toISOString(),
+  };
+  saveMember(updated);
+  res.json({ member: updated });
+});
+
+app.delete('/api/members/:id', (req, res) => {
+  const ok = deleteMember(req.params.id);
+  if (!ok) return res.status(404).json({ error: 'Member tidak ditemukan' });
+  res.json({ ok: true });
+});
+
+app.post('/api/members/:id/transactions', (req, res) => {
+  const existing = getMember(req.params.id);
+  if (!existing) return res.status(404).json({ error: 'Member tidak ditemukan' });
+
+  const amount = Math.max(0, Math.round(Number(req.body?.amount) || 0));
+  if (!amount) return res.status(400).json({ error: 'Nominal transaksi harus lebih dari 0' });
+
+  const stamps = Math.floor(amount / PER);
+  const before = cardInfo(existing).total;
+  const after = before + stamps;
+  const unlocked = getUnlockedRewardsRange(before, after);
+
+  const txItem = {
+    id: Date.now().toString(36) + Math.random().toString(36).slice(2, 5),
+    date: String(req.body?.date || '').trim() || todayStr(),
+    createdAt: new Date().toISOString(),
+    amount,
+    stamps,
+    note: String(req.body?.note || '').trim(),
+    source: 'manual',
+  };
+
+  const updated = {
+    ...existing,
+    tx: [...(existing.tx || []), txItem],
+    updated: new Date().toISOString(),
+  };
+  saveMember(updated);
+  res.status(201).json({
+    member: updated,
+    transaction: txItem,
+    unlockedRewards: unlocked,
+  });
+});
+
+app.delete('/api/members/:id/transactions/:txId', (req, res) => {
+  const existing = getMember(req.params.id);
+  if (!existing) return res.status(404).json({ error: 'Member tidak ditemukan' });
+
+  const updated = {
+    ...existing,
+    tx: (existing.tx || []).filter((t) => t.id !== req.params.txId),
+    updated: new Date().toISOString(),
+  };
+  saveMember(updated);
+  res.json({ member: updated });
+});
+
+app.post('/api/members/:id/rewards/claim', (req, res) => {
+  const existing = getMember(req.params.id);
+  if (!existing) return res.status(404).json({ error: 'Member tidak ditemukan' });
+
+  const key = String(req.body?.key || '').trim();
+  if (!key) return res.status(400).json({ error: 'Key reward wajib diisi' });
+
+  const updated = {
+    ...existing,
+    claimed: { ...(existing.claimed || {}), [key]: todayStr() },
+    updated: new Date().toISOString(),
+  };
+  saveMember(updated);
+  res.json({ member: updated });
+});
+
+app.post('/api/members/:id/rewards/unclaim', (req, res) => {
+  const existing = getMember(req.params.id);
+  if (!existing) return res.status(404).json({ error: 'Member tidak ditemukan' });
+
+  const key = String(req.body?.key || '').trim();
+  const claimed = { ...(existing.claimed || {}) };
+  delete claimed[key];
+
+  const updated = {
+    ...existing,
+    claimed,
+    updated: new Date().toISOString(),
+  };
+  saveMember(updated);
+  res.json({ member: updated });
+});
+
+app.get('/api/members/:id/history', (req, res) => {
+  const existing = getMember(req.params.id);
+  if (!existing) return res.status(404).json({ error: 'Member tidak ditemukan' });
+  res.json({
+    memberId: existing.id,
+    memberName: existing.name,
+    cardInfo: cardInfo(existing),
+    history: computeStampHistory(existing),
+  });
+});
+
+app.get('/api/history', (req, res) => {
+  const q = String(req.query.q || '').trim().toLowerCase();
+  const onlyStamped = req.query.onlyStamped === '1';
+  const members = Object.values(loadAll());
+
+  let events = [];
+  for (const m of members) {
+    events = events.concat(computeStampHistory(m));
+  }
+
+  if (onlyStamped) {
+    events = events.filter((e) => e.stamps > 0);
+  }
+  if (q) {
+    events = events.filter((e) =>
+      [e.memberName, e.memberId, e.memberHp, e.note].some((v) =>
+        String(v || '').toLowerCase().includes(q)
+      )
+    );
+  }
+
+  events.sort((a, b) => {
+    const ka = `${a.date}|${a.createdAt || ''}`;
+    const kb = `${b.date}|${b.createdAt || ''}`;
+    return kb.localeCompare(ka);
+  });
+
+  res.json({ history: events });
+});
+
+app.get('/api/excel/template', (_req, res) => {
+  const buf = buildTemplateBuffer();
+  res.setHeader(
+    'Content-Type',
+    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+  );
+  res.setHeader(
+    'Content-Disposition',
+    'attachment; filename="template-pangling-member.xlsx"'
+  );
+  res.send(buf);
+});
+
+app.get('/api/excel/export', (_req, res) => {
+  const members = loadAll();
+  const buf = buildExportBuffer(members);
+  res.setHeader(
+    'Content-Type',
+    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+  );
+  res.setHeader(
+    'Content-Disposition',
+    `attachment; filename="pangling-member-${todayStr()}.xlsx"`
+  );
+  res.send(buf);
+});
+
+app.post('/api/excel/import', upload.single('file'), (req, res) => {
+  if (!req.file) {
+    return res.status(400).json({ error: 'File Excel belum dipilih.' });
+  }
+  const previewOnly = req.query.preview === '1';
+  const current = loadAll();
+  const result = parseImportBuffer(req.file.buffer, current);
+
+  if (result.errors.length && !result.rows.length) {
+    return res.status(400).json({ error: result.errors[0], errors: result.errors });
+  }
+
+  if (!previewOnly && result.nextMembers) {
+    saveAll(result.nextMembers);
+  }
+
+  const totalStamps = result.rows.reduce((acc, r) => acc + r.stamps, 0);
+  const createdCount = result.rows.filter((r) => r.action === 'create').length;
+
+  res.json({
+    ok: true,
+    preview: previewOnly,
+    summary: {
+      totalRows: result.rows.length,
+      createdMembers: createdCount,
+      totalStampsAdded: totalStamps,
+      errorCount: result.errors.length,
+    },
+    rows: result.rows,
+    errors: result.errors,
+  });
+});
+
+// Public member view route (no login needed)
+app.get('/member/:id', (_req, res) => {
+  res.sendFile(path.join(__dirname, 'public', 'index.html'));
+});
+
+if (require.main === module) {
+  app.listen(PORT, () => {
+    console.log(`Pangling Member website running at http://localhost:${PORT}`);
+  });
+}
+
+module.exports = app;

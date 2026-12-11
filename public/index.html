@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Pangling Member — Pangling Aesthetic Clinic</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,500;0,600;1,500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a href="/" class="brand">
+        <span class="brand-mark" aria-hidden="true">P</span>
+        <div>
+          <h1>Pangling Member</h1>
+          <p class="brand-sub">Pangling Aesthetic Clinic · Pulang Pasti Pangling</p>
+        </div>
+      </a>
+      <nav class="nav" id="mainNav" aria-label="Navigasi utama">
+        <button type="button" data-tab="members" class="nav-tab active">Kasir &amp; Member</button>
+        <button type="button" data-tab="history" class="nav-tab">History Stamp</button>
+        <button type="button" data-tab="excel" class="nav-tab">Excel</button>
+      </nav>
+      <div class="topbar-actions" id="topbarActions">
+        <button type="button" id="btnNew" class="btn pri">+ Member Baru</button>
+      </div>
+    </div>
+  </header>
+
+  <div id="appRoot"></div>
+
+  <dialog id="dlg">
+    <form id="fm" method="dialog" class="modal-form">
+      <div class="modal-head">
+        <h3 id="dlgT">Member Baru</h3>
+        <button type="button" id="fCancelX" class="icon-btn" aria-label="Tutup">×</button>
+      </div>
+      <label for="fName">Nama Lengkap</label>
+      <input id="fName" placeholder="mis. Siti Rahmawati" required>
+      <label for="fHp">No. HP / WhatsApp</label>
+      <input id="fHp" inputmode="tel" placeholder="0812...">
+      <label for="fAddr">Alamat</label>
+      <textarea id="fAddr" rows="2" placeholder="Opsional"></textarea>
+      <div class="modal-foot">
+        <button type="button" id="fCancel" class="btn">Batal</button>
+        <button class="btn pri" type="submit">Simpan</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <script src="/app.js"></script>
+</body>
+</html>
