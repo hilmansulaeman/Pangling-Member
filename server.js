@@ -9,6 +9,7 @@ const {
   todayStr,
 } = require('./lib/loyalty');
 const {
+  STORAGE_MODE,
   loadAll,
   saveAll,
   getMember,
@@ -36,32 +37,32 @@ app.use(express.json({ limit: '2mb' }));
 app.use(express.static(path.join(__dirname, 'public')));
 
 app.get('/api/health', (_req, res) => {
-  res.json({ ok: true, service: 'pangling-member', auth: 'none' });
+  res.json({ ok: true, service: 'pangling-member', auth: 'none', storage: STORAGE_MODE });
 });
 
-app.get('/api/treatments', (_req, res) => {
-  res.json({ treatments: loadTreatments() });
+app.get('/api/treatments', async (_req, res) => {
+  res.json({ treatments: await loadTreatments() });
 });
 
-app.post('/api/treatments', (req, res) => {
-  const result = addTreatment(req.body?.name, req.body?.price);
+app.post('/api/treatments', async (req, res) => {
+  const result = await addTreatment(req.body?.name, req.body?.price);
   if (result.error) return res.status(400).json({ error: result.error });
   res.status(201).json(result);
 });
 
-app.delete('/api/treatments/:id', (req, res) => {
-  const next = deleteTreatment(req.params.id);
+app.delete('/api/treatments/:id', async (req, res) => {
+  const next = await deleteTreatment(req.params.id);
   if (!next) return res.status(404).json({ error: 'Treatment tidak ditemukan' });
   res.json({ ok: true, treatments: next });
 });
 
-app.get('/api/members', (_req, res) => {
-  const members = loadAll();
+app.get('/api/members', async (_req, res) => {
+  const members = await loadAll();
   res.json({ members });
 });
 
-app.get('/api/members/:id', (req, res) => {
-  const m = getMember(req.params.id);
+app.get('/api/members/:id', async (req, res) => {
+  const m = await getMember(req.params.id);
   if (!m) return res.status(404).json({ error: 'Member tidak ditemukan' });
   res.json({
     member: m,
@@ -70,11 +71,11 @@ app.get('/api/members/:id', (req, res) => {
   });
 });
 
-app.post('/api/members', (req, res) => {
+app.post('/api/members', async (req, res) => {
   const name = String(req.body?.name || '').trim();
   if (!name) return res.status(400).json({ error: 'Nama wajib diisi' });
 
-  const members = loadAll();
+  const members = await loadAll();
   const id = generateId(members);
   const member = {
     id,
@@ -86,12 +87,12 @@ app.post('/api/members', (req, res) => {
     created: todayStr(),
     updated: new Date().toISOString(),
   };
-  saveMember(member);
+  await saveMember(member);
   res.status(201).json({ member });
 });
 
-app.put('/api/members/:id', (req, res) => {
-  const existing = getMember(req.params.id);
+app.put('/api/members/:id', async (req, res) => {
+  const existing = await getMember(req.params.id);
   if (!existing) return res.status(404).json({ error: 'Member tidak ditemukan' });
 
   const name = String(req.body?.name || '').trim();
@@ -104,18 +105,18 @@ app.put('/api/members/:id', (req, res) => {
     addr: String(req.body?.addr || '').trim(),
     updated: new Date().toISOString(),
   };
-  saveMember(updated);
+  await saveMember(updated);
   res.json({ member: updated });
 });
 
-app.delete('/api/members/:id', (req, res) => {
-  const ok = deleteMember(req.params.id);
+app.delete('/api/members/:id', async (req, res) => {
+  const ok = await deleteMember(req.params.id);
   if (!ok) return res.status(404).json({ error: 'Member tidak ditemukan' });
   res.json({ ok: true });
 });
 
-app.post('/api/members/:id/transactions', (req, res) => {
-  const existing = getMember(req.params.id);
+app.post('/api/members/:id/transactions', async (req, res) => {
+  const existing = await getMember(req.params.id);
   if (!existing) return res.status(404).json({ error: 'Member tidak ditemukan' });
 
   const amount = Math.max(0, Math.round(Number(req.body?.amount) || 0));
@@ -141,7 +142,7 @@ app.post('/api/members/:id/transactions', (req, res) => {
     tx: [...(existing.tx || []), txItem],
     updated: new Date().toISOString(),
   };
-  saveMember(updated);
+  await saveMember(updated);
   res.status(201).json({
     member: updated,
     transaction: txItem,
@@ -149,8 +150,8 @@ app.post('/api/members/:id/transactions', (req, res) => {
   });
 });
 
-app.delete('/api/members/:id/transactions/:txId', (req, res) => {
-  const existing = getMember(req.params.id);
+app.delete('/api/members/:id/transactions/:txId', async (req, res) => {
+  const existing = await getMember(req.params.id);
   if (!existing) return res.status(404).json({ error: 'Member tidak ditemukan' });
 
   const updated = {
@@ -158,12 +159,12 @@ app.delete('/api/members/:id/transactions/:txId', (req, res) => {
     tx: (existing.tx || []).filter((t) => t.id !== req.params.txId),
     updated: new Date().toISOString(),
   };
-  saveMember(updated);
+  await saveMember(updated);
   res.json({ member: updated });
 });
 
-app.post('/api/members/:id/rewards/claim', (req, res) => {
-  const existing = getMember(req.params.id);
+app.post('/api/members/:id/rewards/claim', async (req, res) => {
+  const existing = await getMember(req.params.id);
   if (!existing) return res.status(404).json({ error: 'Member tidak ditemukan' });
 
   const key = String(req.body?.key || '').trim();
@@ -174,12 +175,12 @@ app.post('/api/members/:id/rewards/claim', (req, res) => {
     claimed: { ...(existing.claimed || {}), [key]: todayStr() },
     updated: new Date().toISOString(),
   };
-  saveMember(updated);
+  await saveMember(updated);
   res.json({ member: updated });
 });
 
-app.post('/api/members/:id/rewards/unclaim', (req, res) => {
-  const existing = getMember(req.params.id);
+app.post('/api/members/:id/rewards/unclaim', async (req, res) => {
+  const existing = await getMember(req.params.id);
   if (!existing) return res.status(404).json({ error: 'Member tidak ditemukan' });
 
   const key = String(req.body?.key || '').trim();
@@ -191,12 +192,12 @@ app.post('/api/members/:id/rewards/unclaim', (req, res) => {
     claimed,
     updated: new Date().toISOString(),
   };
-  saveMember(updated);
+  await saveMember(updated);
   res.json({ member: updated });
 });
 
-app.get('/api/members/:id/history', (req, res) => {
-  const existing = getMember(req.params.id);
+app.get('/api/members/:id/history', async (req, res) => {
+  const existing = await getMember(req.params.id);
   if (!existing) return res.status(404).json({ error: 'Member tidak ditemukan' });
   res.json({
     memberId: existing.id,
@@ -206,10 +207,10 @@ app.get('/api/members/:id/history', (req, res) => {
   });
 });
 
-app.get('/api/history', (req, res) => {
+app.get('/api/history', async (req, res) => {
   const q = String(req.query.q || '').trim().toLowerCase();
   const onlyStamped = req.query.onlyStamped === '1';
-  const members = Object.values(loadAll());
+  const members = Object.values(await loadAll());
 
   let events = [];
   for (const m of members) {
@@ -249,10 +250,10 @@ app.get('/api/excel/template', (_req, res) => {
   res.send(buf);
 });
 
-app.get('/api/excel/export', (req, res) => {
+app.get('/api/excel/export', async (req, res) => {
   const from = String(req.query.from || '').trim();
   const to = String(req.query.to || '').trim();
-  const members = loadAll();
+  const members = await loadAll();
   const buf = buildExportBuffer(members, { from, to });
   const suffix = from || to ? `${from || 'awal'}-sd-${to || 'akhir'}` : todayStr();
   res.setHeader(
@@ -266,12 +267,12 @@ app.get('/api/excel/export', (req, res) => {
   res.send(buf);
 });
 
-app.post('/api/excel/import', upload.single('file'), (req, res) => {
+app.post('/api/excel/import', upload.single('file'), async (req, res) => {
   if (!req.file) {
     return res.status(400).json({ error: 'File Excel belum dipilih.' });
   }
   const previewOnly = req.query.preview === '1';
-  const current = loadAll();
+  const current = await loadAll();
   const result = parseImportBuffer(req.file.buffer, current);
 
   if (result.errors.length && !result.rows.length) {
@@ -279,7 +280,7 @@ app.post('/api/excel/import', upload.single('file'), (req, res) => {
   }
 
   if (!previewOnly && result.nextMembers) {
-    saveAll(result.nextMembers);
+    await saveAll(result.nextMembers);
   }
 
   const totalStamps = result.rows.reduce((acc, r) => acc + r.stamps, 0);
