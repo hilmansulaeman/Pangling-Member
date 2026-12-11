@@ -243,10 +243,19 @@
     </table></div>`;
   }
 
-  function renderPublicMemberView(m) {
-    const root = $('#appRoot');
+  function lockPublicHeader() {
     $('#mainNav').style.display = 'none';
     $('#topbarActions').style.display = 'none';
+    const brand = $('.brand');
+    if (brand) {
+      brand.removeAttribute('href');
+      brand.style.cursor = 'default';
+    }
+  }
+
+  function renderPublicMemberView(m) {
+    const root = $('#appRoot');
+    lockPublicHeader();
     if (!m) {
       root.innerHTML = `<main class="single"><div class="pane empty">Data member tidak ditemukan.</div></main>`;
       return;
@@ -1005,10 +1014,16 @@
 
   (async () => {
     try {
-      await refreshMembers();
       if (publicMemberId) {
-        renderPublicMemberView(members[publicMemberId] || null);
+        lockPublicHeader();
+        try {
+          const res = await api(`/api/members/${encodeURIComponent(publicMemberId)}`);
+          renderPublicMemberView(res.member || null);
+        } catch {
+          renderPublicMemberView(null);
+        }
       } else {
+        await refreshMembers();
         setTab('members');
       }
     } catch (err) {
