@@ -1,5 +1,17 @@
+const fs = require('node:fs');
 const path = require('node:path');
 const express = require('express');
+
+// Load local .env if present (without overriding existing env vars)
+const envPath = path.join(__dirname, '.env');
+if (fs.existsSync(envPath)) {
+  for (const line of fs.readFileSync(envPath, 'utf8').split(/\r?\n/)) {
+    const m = line.match(/^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)\s*$/);
+    if (m && !(m[1] in process.env)) {
+      process.env[m[1]] = m[2].replace(/^['"]|['"]$/g, '');
+    }
+  }
+}
 const multer = require('multer');
 const {
   PER,
